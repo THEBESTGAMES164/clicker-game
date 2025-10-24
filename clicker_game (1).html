@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Clicker Game — Simpel & Leuke</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#ffb86b;--muted:#9aa7b2}
+    *{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#061021 0%,#081427 100%);color:#e6eef6}
+    .wrap{max-width:980px;margin:28px auto;padding:20px}
+    header{display:flex;gap:18px;align-items:center}
+    h1{margin:0;font-size:20px}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:18px;margin-top:18px}
+    .card{background:rgba(255,255,255,0.03);padding:16px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+
+    /* big clicker */
+    .big{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:36px}
+    .cookie{width:220px;height:220px;border-radius:50%;background:radial-gradient(circle at 30% 30%, #fff0c9, #f6b86b 40%, #c86b23 100%);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,0.6);position:relative;transition:transform .08s}
+    .cookie:active{transform:scale(.96)}
+    .cookie::after{content:'';position:absolute;width:24px;height:24px;background:rgba(255,255,255,0.5);top:36px;left:48px;border-radius:50%;filter:blur(6px);opacity:.6}
+    .count{font-size:28px;margin-top:14px}
+
+    /* stats */
+    .stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+    .stat{background:rgba(255,255,255,0.02);padding:8px 10px;border-radius:8px;font-size:13px;color:var(--muted)}
+
+    /* shop */
+    .shop{display:flex;flex-direction:column;gap:10px;max-height:480px;overflow:auto;padding-right:6px}
+    .item{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent);border:1px solid rgba(255,255,255,0.03)}
+    .item strong{display:block}
+    .buy{padding:8px 10px;border-radius:8px;border:none;background:linear-gradient(180deg,var(--accent),#ff9f4a);color:#072026;font-weight:700;cursor:pointer}
+    .buy[disabled]{opacity:.45;cursor:not-allowed}
+
+    footer{margin-top:18px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:13px}
+
+    /* small screens */
+    @media (max-width:880px){.grid{grid-template-columns:1fr;}.cookie{width:180px;height:180px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Clicker Game — Klik en groei!</h1>
+      <div style="margin-left:auto;color:var(--muted);font-size:13px">Auto-save & localStorage</div>
+    </header>
+
+    <div class="grid">
+      <section class="card big">
+        <div id="cookie" class="cookie" title="Klik!"> </div>
+        <div class="count"><span id="currency">0</span> <span style="color:var(--muted);font-size:13px">punten</span></div>
+
+        <div class="stats" style="margin-top:18px;">
+          <div class="stat">Per klik: <strong id="perClick">1</strong></div>
+          <div class="stat">Per seconde: <strong id="perSec">0</strong></div>
+          <div class="stat">Niveau: <strong id="level">1</strong></div>
+        </div>
+
+        <div style="width:100%;margin-top:18px;display:flex;gap:8px;align-items:center">
+          <button id="prestigeBtn" class="buy" style="background:#6e8cff;color:white">Prestige</button>
+          <button id="resetBtn" class="buy" style="background:#ff6e6e;color:white">Reset</button>
+          <div style="margin-left:auto;color:var(--muted);font-size:13px">Opgeslagen: <span id="savedAt">—</span></div>
+        </div>
+      </section>
+
+      <aside class="card">
+        <h3 style="margin-top:0">Winkel</h3>
+        <div class="shop" id="shop"></div>
+        <hr style="border:none;border-top:1px solid rgba(255,255,255,0.03);margin:12px 0">
+        <div style="font-size:13px;color:var(--muted)">Tip: Koop automatische items voor passief inkomen. Items schalen in prijs.</div>
+      </aside>
+    </div>
+
+    <footer>
+      <div>Gemaakt met 💡 — vraag om features!</div>
+      <div id="version">v1.0</div>
+    </footer>
+  </div>
+
+  <script>
+    // --- Game state ---
+    const defaultState = {
+      currency: 0,
+      perClick: 1,
+      perSec: 0,
+      level: 1,
+      prestige: 0,
+      items: {},
+      lastTick: Date.now()
+    }
+
+    const shopCatalog = [
+      {id:'cursor', name:'Cursor', basePrice:15, cps:0.1, description:'Voegt kleine automatische clicks toe.'},
+      {id:'autoclicker', name:'Autoclicker', basePrice:100, cps:1, description:'Klopt voor je.'},
+      {id:'factory', name:'Fabriek', basePrice:1200, cps:10, description:'Produceert snel.'},
+      {id:'bank', name:'Bank', basePrice:10000, cps:100, description:'Grote opbrengst.'}
+    ]
+
+    let state = loadState()
+
+    const cookieEl = document.getElementById('cookie')
+    const currencyEl = document.getElementById('currency')
+    const perClickEl = document.getElementById('perClick')
+    const perSecEl = document.getElementById('perSec')
+    const levelEl = document.getElementById('level')
+    const shopEl = document.getElementById('shop')
+    const savedAtEl = document.getElementById('savedAt')
+    const prestigeBtn = document.getElementById('prestigeBtn')
+    const resetBtn = document.getElementById('resetBtn')
+
+    // --- helpers ---
+    function fmt(n){return Math.floor(n).toLocaleString('nl-NL')}
+    function now(){return Date.now()}
+
+    // --- save/load ---
+    function saveState(){
+      state.lastTick = now()
+      localStorage.setItem('clicker_state_v1', JSON.stringify(state))
+      savedAtEl.textContent = new Date().toLocaleTimeString()
+    }
+    function loadState(){
+      try{
+        const raw = localStorage.getItem('clicker_state_v1')
+        if(!raw) return JSON.parse(JSON.stringify(defaultState))
+        const parsed = JSON.parse(raw)
+        // migrate keys if needed
+        return Object.assign(JSON.parse(JSON.stringify(defaultState)), parsed)
+      }catch(e){console.error('load error',e);return JSON.parse(JSON.stringify(defaultState))}
+    }
+
+    // --- game logic ---
+    function recalc(){
+      // recalc perSec from items
+      let cps = 0
+      for(const it of shopCatalog){
+        const owned = state.items[it.id]||0
+        cps += owned * it.cps
+      }
+      state.perSec = cps
+      perSecEl.textContent = state.perSec.toFixed(2)
+      perClickEl.textContent = state.perClick
+      levelEl.textContent = state.level
+      currencyEl.textContent = fmt(state.currency)
+    }
+
+    function earn(amount){
+      state.currency += amount
+      currencyEl.textContent = fmt(state.currency)
+    }
+
+    // click behavior
+    cookieEl.addEventListener('click', ()=>{
+      // small pop animation
+      cookieEl.animate([{transform:'scale(1)'},{transform:'scale(0.96)'},{transform:'scale(1)'}],{duration:140,easing:'ease-out'})
+      earn(state.perClick)
+    })
+
+    // build shop UI
+    function priceFor(item){
+      const owned = state.items[item.id]||0
+      // exponential growth
+      return Math.ceil(item.basePrice * Math.pow(1.15, owned))
+    }
+
+    function renderShop(){
+      shopEl.innerHTML = ''
+      for(const item of shopCatalog){
+        const el = document.createElement('div')
+        el.className = 'item'
+        const owned = state.items[item.id]||0
+        const price = priceFor(item)
+        el.innerHTML = `
+          <div style="flex:1">
+            <strong>${item.name} <span style="font-size:12px;color:var(--muted)">x${owned}</span></strong>
+            <div style="font-size:13px;color:var(--muted)">${item.description}</div>
+          </div>
+        `
+        const right = document.createElement('div')
+        right.style.display = 'flex'
+        right.style.flexDirection = 'column'
+        right.style.alignItems = 'flex-end'
+        right.innerHTML = `<div style="font-size:13px;color:var(--muted)">${fmt(price)}</div>`
+        const btn = document.createElement('button')
+        btn.className = 'buy'
+        btn.textContent = 'Koop'
+        btn.disabled = state.currency < price
+        btn.addEventListener('click', ()=>{
+          if(state.currency >= price){
+            state.currency -= price
+            state.items[item.id] = (state.items[item.id]||0)+1
+            // small reward: each purchase increases perClick slightly
+            state.perClick = Math.floor(1 + Object.values(state.items).reduce((a,b)=>a+b,0)/2) + state.prestige
+            recalc(); renderShop(); saveState()
+          }
+        })
+        right.appendChild(btn)
+        el.appendChild(right)
+        shopEl.appendChild(el)
+      }
+    }
+
+    // tick loop (handles per-second income and offline progress)
+    function tick(){
+      const nowMs = now()
+      const dt = Math.max(0, (nowMs - state.lastTick)/1000)
+      if(dt>0){
+        const gain = state.perSec * dt
+        state.currency += gain
+        state.lastTick = nowMs
+      }
+      recalc()
+    }
+
+    // init
+    function init(){
+      // Apply offline progress
+      const then = state.lastTick || now()
+      const offlineSec = Math.floor((now() - then)/1000)
+      if(offlineSec>1){
+        const offlineGain = state.perSec * offlineSec
+        state.currency += offlineGain
+      }
+
+      renderShop(); recalc(); saveState()
+
+      // every second apply perSec
+      setInterval(()=>{ state.currency += state.perSec; state.lastTick = now(); recalc(); renderShop(); saveState() }, 1000)
+
+      // also small UI tick
+      requestAnimationFrame(function uiTick(){ currencyEl.textContent = fmt(state.currency); requestAnimationFrame(uiTick) })
+
+      // enable/disable shop buttons when currency changes
+      setInterval(()=>{ document.querySelectorAll('.buy').forEach(btn=>{ // refresh buy enable
+        const parent = btn.closest('.item')
+        if(!parent) return
+        const name = parent.querySelector('strong').textContent.split('\n')[0].trim()
+        const catalog = shopCatalog.find(s=>name.startsWith(s.name))
+        if(!catalog) return
+        btn.disabled = state.currency < priceFor(catalog)
+      }) }, 400)
+    }
+
+    // prestige: reset with bonus
+    prestigeBtn.addEventListener('click', ()=>{
+      const gain = Math.floor(Math.sqrt(state.currency/1000))
+      if(gain<=0){ alert('Je hebt te weinig punten voor prestige. Verdien meer en probeer opnieuw.') ; return }
+      if(!confirm(`Prestige geeft +${gain} permanente per-click bonus. Bevestig reset?`)) return
+      state.prestige += gain
+      // wipe most progress but keep prestige
+      state.currency = 0
+      state.perClick = 1 + state.prestige
+      state.items = {}
+      state.level = 1
+      state.lastTick = now()
+      recalc(); renderShop(); saveState()
+    })
+
+    resetBtn.addEventListener('click', ()=>{
+      if(confirm('Reset het spel volledig naar begin?')){
+        state = JSON.parse(JSON.stringify(defaultState))
+        localStorage.removeItem('clicker_state_v1')
+        recalc(); renderShop(); saveState()
+      }
+    })
+
+    // auto-save every 10s
+    setInterval(saveState, 10000)
+
+    // start
+    init()
+
+    // expose for debugging
+    window._clicker = {state, saveState}
+  </script>
+</body>
+</html>
